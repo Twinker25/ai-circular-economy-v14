@@ -1,0 +1,136 @@
+title: "Детектування контейнерів для роздільного збору відходів в умовах сезонного доменного зсуву (літо -> зима)"
+author: "Шашок Д. А., група КНм-26-1"
+date: "2026-12"
+version: 6
+
+object:
+description: "Контейнери для роздільного збору відходів трьох класів (Пластик, Папір/скло, Будівельний/ТПВ) на урбанізованих майданчиках за аерознімками БПЛА"
+spatial_scale: "плитка 128x128 пікселів (великі сцени 256x256 пікселів)"
+
+decision:
+purpose: "Автоматизований контроль наявності та моніторинг контейнерів у різні пори року (літо -> зима)"
+user: "оператор майданчика або підрядник із вивезення відходів"
+period: "щоденно або щотижня"
+cost_of_errors: "пріоритет повноти виявлення (Recall) та точності локалізації (mAP@0.5) в умовах снігу; пропуск контейнера критичніший за хибне спрацювання"
+
+research_question_and_hypothesis:
+question: "Чи долає поєднання зимової аугментації, донавчання на 10 зразках і 6-канального часового контексту сезонний зсув?"
+hypothesis_confirmed: true
+summary: "mAP на зимовому тесті зростає з 0.0000 (без адаптації) до 0.7982 (аугментація + донавчання) та до 0.8626 (із 6-канальним часовим контекстом, F1 = 0.9120)"
+
+task:
+type: "виявлення об'єктів (детектування з сіткою 8x8)"
+architecture: "Grid-CNN ContainerDetector"
+input_space: "RGB 128x128x3 (базовий режим) або RGB(t)+RGB(t-1) 128x128x6 (часовий контекст)"
+output_space: "тензор передбачень 8x8x(5 + 3): objectness, dx, dy, bw, bh, 3 логіти класів"
+thresholds:
+  eval_iou: 0.50
+  conf_thr: 0.35
+  nms_iou: 0.35
+classes:
+  - "Пластик (синій)"
+  - "Папір/скло (жовтий)"
+  - "Будівельний/ТПВ (помаранчевий)"
+
+domains:
+source: "літо, локація A (train=320, val=80, test=120)"
+target: "зима (сніг), локація B (adapt_10=10, test=120)"
+verified_domains:
+  - "Літо (лок. A)"
+  - "Літо (лок. B)"
+  - "Зима (лок. B) після адаптації (зимова аугментація + 10 розмічених зразків + 6-канальний часовий контекст)"
+unverified_without_adaptation:
+  - "Осінь (лок. A) без адаптації (LODO mAP=0.0077)"
+  - "Зима (лок. B) без адаптації (LODO mAP=0.0022)"
+protocol: "leave-one-domain-out та матриця переносимості 4x4 (просторове і сезонне розділення без витоку цільових сцен у навчання чи добір гіперпараметрів)"
+
+data:
+source: "синтетичний мультисезонний набір аерознімків БПЛА (літо, осінь, зима)"
+tile_size_px: 128
+large_scene_px: 256
+splits:
+  summer_train: 320
+  summer_val: 80
+  summer_test: 120
+  winter_adapt_labeled: 10
+  winter_test: 120
+target_adaptation_budget: 10
+temporal_context: "попередній літній кадр тієї ж локації (збережено ~82% контейнерів зі зміщенням до 2 пкс)"
+augmentations:
+  - "HorizontalFlip (p=0.5), VerticalFlip (p=0.5)"
+  - "Масштабна zoom_aug (0.75..1.33)"
+  - "Зимова фотометрична та снігова аугментація (яскравість/контраст, холодний баланс білого, димка, снігові плями, шум)"
+
+configuration:
+detector_3ch: "ContainerDetector(in_channels=3, grid_size=8)"
+detector_6ch: "ContainerDetector(in_channels=6, grid_size=8) з раннім об'єднанням RGB(t) і RGB(t-1)"
+loss_function: "BCEWithLogitsLoss (pos_weight=6.0) + 5.0 * SmoothL1Loss + 1.5 * CrossEntropyLoss"
+optimizer: "AdamW (weight_decay=1e-4)"
+scheduler: "CosineAnnealingLR"
+training_stages:
+  baseline_summer: "epochs=32, lr=2e-3, batch_size=16"
+  winter_aug: "epochs=36, lr=2e-3, batch_size=16"
+  fine_tune_10: "epochs=25, lr=5e-4, batch_size=5"
+  aug_plus_ft10: "epochs=20, lr=4e-4, batch_size=5"
+  temporal_6ch_aug: "epochs=36, lr=2e-3, batch_size=16"
+  temporal_6ch_aug_ft10: "epochs=20, lr=4e-4, batch_size=5"
+
+metrics:
+target:
+  mAP_0_5: ">= 0.75"
+baseline_summer:
+  mAP: 0.9752
+  F1: 0.9820
+  Precision: 0.9833
+  Recall: 0.9806
+  Accuracy: 0.9646
+baseline_winter:
+  mAP: 0.0000
+  F1: 0.0046
+  Precision: 0.0108
+  Recall: 0.0029
+  Accuracy: 0.0023
+domain_shift:
+  mean_feature_dist: 2.9087
+  coral_distance: 0.000034
+  domain_separability_cv5: 1.0000
+gsd_stability:
+  x1_0: {base_mAP: 0.9752, zoom_mAP: 0.8481}
+  x1_5: {base_mAP: 0.5125, zoom_mAP: 0.8881}
+  x2_0: {base_mAP: 0.4421, zoom_mAP: 0.8519}
+  x3_0: {base_mAP: 0.0297, zoom_mAP: 0.1741}
+tiling_256x256:
+  "128x128_no_overlap": {n_tiles: 4, Precision: 0.8974, Recall: 0.9052, F1: 0.9013}
+  "128x128_overlap_25pct": {n_tiles: 9, Precision: 0.9055, Recall: 0.9914, F1: 0.9465}
+  "96x96_overlap_25pct": {n_tiles: 16, Precision: 0.8261, Recall: 0.9828, F1: 0.8976}
+adaptation_methods_winter:
+  baseline: {labels: 0, summer_mAP: 0.9752, winter_mAP: 0.0000, winter_F1: 0.0046, winter_Acc: 0.0023}
+  winter_aug: {labels: 0, summer_mAP: 0.8921, winter_mAP: 0.4548, winter_F1: 0.5413, winter_Acc: 0.3711}
+  ft10: {labels: 10, summer_mAP: 0.1497, winter_mAP: 0.7233, winter_F1: 0.8213, winter_Acc: 0.6968}
+  aug_ft10: {labels: 10, summer_mAP: 0.5015, winter_mAP: 0.7982, winter_F1: 0.8658, winter_Acc: 0.7634}
+temporal_context:
+  rgb_only_aug: {summer_mAP: 0.8921, winter_mAP: 0.4548, winter_F1: 0.5413}
+  temporal_6ch_aug: {summer_mAP: 0.9335, winter_mAP: 0.4768, winter_F1: 0.5927}
+  rgb_only_aug_ft10: {summer_mAP: 0.5015, winter_mAP: 0.7982, winter_F1: 0.8658}
+  temporal_6ch_aug_ft10: {summer_mAP: 0.4990, winter_mAP: 0.8626, winter_F1: 0.9120}
+leave_one_domain_out_mAP:
+  summer_loc_A: 0.9064
+  summer_loc_B: 0.9568
+  autumn_loc_A: 0.0077
+  winter_loc_B: 0.0022
+
+risks_and_recommendations:
+domain_risk: "Сніговий покрив, синій зсув спектра та локальне перекриття снігом (28-52% висоти контейнера) викликають коваріатний зсув (domain_separability=1.0000), що повністю руйнує базовий детектор (mAP=0.0000); пряме донавчання на 10 зразках без аугментацій спричиняє катастрофічне забування літнього домену (mAP=0.1497)."
+recommendations:
+  - "Поєднувати зимову аугментацію, донавчання на 10-20 розмічених зимових сценах (winter mAP=0.7982) та 6-канальний часовий контекст (winter mAP=0.8626, F1=0.9120)"
+  - "Використовувати zoom_aug при зміні масштабу до GSD x2.0; при погіршенні роздільності в 3 рази (GSD x3.0) проводити окрему детальну зйомку"
+  - "Для великих сцен застосовувати нарізання плитками 128x128 із перекриттям 25% (32 пкс) та NMS (F1=0.9465, Recall=0.9914)"
+
+reproducibility:
+seed: 42
+seeds_splits: "101-103 (літо), 201-203 (зима), 401-404 (LODO)"
+environment: "Google Colab (NVIDIA Tesla T4, CUDA), PyTorch"
+elapsed_seconds: 175.33
+notebook: "lab6.ipynb"
+metrics_artifact: "results_lr6.json"
+repository: "https://github.com/Twinker25/ai-circular-economy-v14.git"

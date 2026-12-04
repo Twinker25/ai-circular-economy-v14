@@ -1,0 +1,99 @@
+title: "Автоматизована семантична сегментація куп відходів та інфраструктури полігонів за даними БПЛА в умовах обмеженої розмітки"
+author: "Шашок Д. А., група КНм-26-1"
+date: "2026-11"
+version: 5
+
+object:
+description: "Купи відходів будівництва і знесення, контейнери та елементи інфраструктури майданчика (дороги, будівлі) на аерознімках БПЛА"
+spatial_scale: "ділянка 64x64 м (великі сцени до 192x192 м)"
+
+decision:
+purpose: "Планування вивезення та сортування відходів за площами виділених зон"
+user: "підрядник із вивезення відходів / оператор майданчика"
+period: "щотижня"
+cost_of_errors: "пропуск дрібних контейнерів критичніший за хибне спрацювання (пріоритет повноти виявлення дрібних об'єктів)"
+kpi: "Частка відновлення потоку відходів R та площі фракцій на майданчику; допустима похибка оцінювання площі <= 15%"
+
+research:
+question: "Чи дозволяє поєднання функції втрат CE + Dice із попередньою розміткою SAM та циклом Self-Training досягти цільової якості сегментації за дефіциту ручної розмітки?"
+hypothesis: "Підтверджена: використання SAM + 3 раунди псевдорозмітки (поріг 0,90) дозволяє скоротити витрати на ручне анотування на 75% (до 25% вибірки / 60 сцен) при збереженні mIoU > 0,99"
+
+task:
+type: "семантична сегментація"
+input_space: "RGB-зображення 128x128x3"
+output_space: "попіксельна карта класів 128x128"
+classes:
+  - background
+  - road_pad
+  - building
+  - waste_pile
+  - container
+
+data:
+source: "синтетичний набір аерознімків БПЛА, RGB"
+gsd_m: 0.5
+tile_size_px: 128
+total_scenes: 680
+splits:
+  train: 240
+  val: 60
+  test_normal: 100
+  test_shadow: 100
+  unlabeled: 180
+class_imbalance: "фон – 81,72%, дорога/майданчик – 10,79%, купа відходів – 3,64%, будівля – 3,49%, контейнери – 0,37%"
+augmentations:
+  - "HorizontalFlip (p=0.5)"
+  - "VerticalFlip (p=0.5)"
+  - "RandomRotate90 (0, 90, 180, 270)"
+
+configuration:
+architecture: "4-рівнева згорткова U-Net (base=24)"
+loss_function: "CE + Dice"
+optimizer: "AdamW"
+learning_rate: 0.001
+scheduler: "CosineAnnealingLR"
+epochs: 20
+batch_size: 16
+semi_supervised: "SAM (початкові маски на 60 нерозмічених сценах) + 3 раунди Self-Training на 180 нерозмічених сценах (поріг впевненості 0,90)"
+
+metrics:
+target:
+  mIoU: ">= 0.75"
+  IoU_container: ">= 0.80"
+achieved_normal:
+  mIoU: 0.9989
+  mDice: 0.9995
+  IoU_waste_pile: 0.9960
+  IoU_container: 0.9993
+  BF1: 0.9999
+  pixel_accuracy: 0.9998
+limited_annotation:
+  share_10_percent_24_scenes_mIoU: 0.9721
+  recommended_min_share: "25% (60 сцен)"
+  recommended_min_mIoU: 0.9956
+achieved_shadow:
+  mIoU: 0.0571
+  mDice: 0.0992
+  IoU_waste_pile: 0.1798
+  IoU_container: 0.0000
+  BF1: 0.2285
+  pixel_accuracy: 0.1117
+large_scene_tiling_384x384:
+  no_overlap_mIoU: 0.9997
+  hann_overlap_25_percent_tta_mIoU: 1.0000
+  hann_overlap_25_percent_tta_BF1: 1.0000
+
+risks_and_recommendations:
+domain_risk: "Без фотометричної адаптації інференс на сценах із глибокими тінями знижує mIoU до 0,0571 (фон і дахи помилково класифікуються як дорога)"
+recommendations:
+  - "Застосовувати комбіновану функцію втрат CE + Dice"
+  - "Використовувати SAM + Self-Training (поріг 0,90) за обмеженої розмітки"
+  - "Виконувати тайлінг великих сцен із перекриттям 25% (32 пкс), 2D-вікном Ханна та TTA (4 повороти)"
+  - "На наступному етапі впровадити фотометричні аугментації тіней та експозиції"
+
+reproducibility:
+seed: 42
+environment: "Google Colab (NVIDIA Tesla T4, CUDA), PyTorch"
+notebook: "lab5.ipynb"
+metrics_artifact: "results_lr5.json"
+repository: "https://github.com/Twinker25/ai-circular-economy-v14.git"

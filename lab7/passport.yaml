@@ -1,0 +1,157 @@
+title: "Класифікація покрівель за даними RGB та nDSM із використанням беггінгу 5 мереж і двофакторної моделі"
+author: "Шашок Д. А., група КНм-26-1"
+date: "2026-12"
+version: 7
+
+object:
+description: "Покрівлі будівель чотирьох класів (Шифер/азбестоцемент, Металочерепиця, Плоска бітумна, Пошкоджена) на фрагментах ортофотопланів із суміщеною висотною моделлю nDSM"
+spatial_scale: "фрагмент 64x64 пікселів (GSD 0.25 м, 16x16 м)"
+
+decision:
+purpose: "Автоматизована інвентаризація покрівельних матеріалів для планування безпечного демонтажу шиферу, рециклінгу металобрухту та ремонту пошкоджених дахів"
+user: "інженер муніципального моніторингу"
+period: "планово / за потреби оновлення реєстру забудови"
+cost_of_errors: "пріоритет – точність (Precision) та F1 на пошкоджених покрівлях і небезпечному шифері"
+
+research_question_and_hypothesis:
+question: "Чи забезпечує поєднання беггінгу 5 мереж RoofCNN та сенсорного фактора висоти nDSM статистично значущий приріст якості порівняно з одиночною RGB-мережею?"
+hypothesis_confirmed: true
+summary: "Гіпотеза підтверджена: Accuracy зросла з 0.9083 (1 CNN) до 0.9750 (зважена двофакторна модель, w* = 0.70), статистично значуще за тестом Мак-Немара (chi2 = 4.9000, p = 0.0269)"
+
+task:
+type: "чотирикласова класифікація"
+architecture: "RoofCNN (RGB) + LogisticRegression (nDSM)"
+input_space: "64x64x3 RGB + 3 ознаки nDSM (середня висота, ухил, СКВ висоти)"
+output_space: "вектор імовірностей 4 класів"
+fusion_scheme: "двофакторна схема: м'яке голосування 5 CNN + LogisticRegression (nDSM) зі зваженим об'єднанням імовірностей P = w * P_rgb + (1 - w) * P_ndsm при w* = 0.70"
+classes:
+  - "Шифер/азбестоцемент (asbestos_slate)"
+  - "Металочерепиця (metal_tile)"
+  - "Плоска бітумна (flat_bitumen)"
+  - "Пошкоджена (damaged_roof)"
+
+data:
+source: "мультимодальний набір сцен (RGB ортофотоплани + nDSM)"
+gsd_m: 0.25
+tile_size_px: 64
+total_scenes: 110
+total_samples: 440
+splits:
+  train: "60 сцен (240 зразків)"
+  val: "20 сцен (80 зразків)"
+  test: "30 сцен (120 зразків)"
+class_balance: "рівномірний розподіл по 4 класах (по 30 зразків на клас у тесті)"
+protocol: "просторове розділення сцен без перетину між train, val та test"
+ndsm_features:
+  - "mean_height_m (середня висота)"
+  - "slope_deg (ухил, град.)"
+  - "std_height_m (СКВ висоти, м)"
+augmentations:
+  - "HorizontalFlip (p=0.5)"
+  - "VerticalFlip (p=0.5)"
+  - "RandomRotate90 (0, 90, 180, 270)"
+  - "Фотометрична яскравість (0.9..1.1)"
+
+configuration:
+rgb_model: "RoofCNN (3 conv-блоки 24->48->96, AdaptiveAvgPool2d, Dropout 0.25)"
+ensemble_size: 5
+bagging_bootstrap_ratio: 0.85
+ndsm_model: "StandardScaler + LogisticRegression(max_iter=1000)"
+loss_function: "CrossEntropyLoss"
+optimizer: "AdamW (lr=1.5e-3, weight_decay=1e-4)"
+scheduler: "CosineAnnealingLR"
+epochs: 22
+batch_size: 24
+optimal_weight_w: 0.70
+
+metrics:
+target:
+  Accuracy: ">= 0.90"
+  macro_F1: ">= 0.90"
+baseline_1_cnn:
+  Accuracy: 0.9083
+  macro_F1: 0.9082
+  Precision: 0.9092
+  Recall: 0.9083
+  ROC_AUC: 0.9906
+  PR_AUC: 0.9718
+  infer_ms: 5.19
+ndsm_only:
+  Accuracy: 0.8750
+  macro_F1: 0.8764
+  Precision: 0.8856
+  Recall: 0.8750
+  ROC_AUC: 0.9746
+  PR_AUC: 0.9234
+  infer_ms: 0.14
+bagging_5_cnn_soft:
+  Accuracy: 0.9333
+  macro_F1: 0.9333
+  Precision: 0.9355
+  Recall: 0.9333
+  ROC_AUC: 0.9949
+  PR_AUC: 0.9854
+  infer_ms: 24.59
+bagging_5_cnn_hard:
+  Accuracy: 0.9333
+  macro_F1: 0.9333
+stacking:
+  Accuracy: 0.9417
+  macro_F1: 0.9417
+  Precision: 0.9467
+  Recall: 0.9417
+  ROC_AUC: 0.9958
+  PR_AUC: 0.9873
+  infer_ms: 24.65
+full_model_poe:
+  Accuracy: 0.9500
+  macro_F1: 0.9499
+  Precision: 0.9542
+  Recall: 0.9500
+  ROC_AUC: 0.9943
+  PR_AUC: 0.9822
+  infer_ms: 24.73
+full_model_weighted:
+  w_star: 0.70
+  Accuracy: 0.9750
+  macro_F1: 0.9750
+  Precision: 0.9756
+  Recall: 0.9750
+  ROC_AUC: 0.9977
+  PR_AUC: 0.9934
+  infer_ms: 24.73
+per_class_weighted_test:
+  asbestos_slate: {Precision: 0.9667, Recall: 0.9667, F1: 0.9667, support: 30}
+  metal_tile: {Precision: 0.9667, Recall: 0.9667, F1: 0.9667, support: 30}
+  flat_bitumen: {Precision: 1.0000, Recall: 0.9667, F1: 0.9831, support: 30}
+  damaged_roof: {Precision: 0.9677, Recall: 1.0000, F1: 0.9836, support: 30}
+statistical_tests:
+  mcnemar_weighted_vs_1cnn: {chi2: 4.9000, p_value: 0.0269, wins_full: 9, wins_single: 1}
+  mcnemar_weighted_vs_bagging: {chi2: 3.2000, p_value: 0.0736, wins_full: 5, wins_bagging: 0}
+  determinism_max_prob_diff: 0.0
+
+configurations:
+verified:
+  - "Повна зважена схема (w* = 0.70, Accuracy = 0.9750, macro-F1 = 0.9750) — статистично значуща перевага над 1 CNN (0.9083, chi2 = 4.9000, p = 0.0269) та перевага над PoE (0.9500)"
+  - "Повна відтворюваність інференсу (max_prob_diff = 0.0)"
+unverified:
+  - "Умовне зважування (адаптивна вага w залежно від впевненості сенсорів)"
+  - "Робота за відсутності або сильного зашумлення шару nDSM"
+
+risks_and_recommendations:
+risks:
+  - "Залежність якості класифікації від точності просторового суміщення шарів RGB і nDSM"
+  - "Зростання вартості інференсу у 4.76 раза порівняно з 1 CNN (з 5.19 мс до 24.73 мс на 120 зразків)"
+  - "Можливі помилки між шифером та металочерепицею через схожу геометрію скатних дахів (2 з 3 помилок на тесті)"
+recommendations:
+  - "Використовувати зважене об'єднання імовірностей замість PoE для уникнення занулення прогнозів одним із факторів"
+  - "Добирати оптимальну вагу w* виключно на валідаційній вибірці (на валідації w* = 0.70 дає Acc = 0.9625)"
+  - "Залучати додаткові сенсорні або спектральні ознаки для кращого розрізнення скатних покрівель (шифер vs металочерепиця)"
+
+reproducibility:
+seed: 42
+ensemble_seeds: "42, 43, 44, 45, 46"
+environment: "Google Colab (NVIDIA Tesla T4, CUDA), PyTorch"
+notebook: "lab7.ipynb"
+metrics_artifact: "results_lr7.json"
+repository: "https://github.com/Twinker25/ai-circular-economy-v14.git"
