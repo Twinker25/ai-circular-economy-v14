@@ -1,0 +1,18 @@
+{
+  "seed": 42,
+  "device": "cuda",
+  "torch_version": "2.14.1+cu130",
+  "hashes": {
+    "config_yaml_sha256": "7c1285149e0ed6a0d72dd456dbbe608ed2dd21a8ce96989fc50bc7bb903823c9",
+    "data_bundle_sha256": "50c669eb27c47a8fa75e5835cb32e8a153dfa25c606fad386bc71d890cabd06e",
+    "model_weights_sha256": "a7597e8f69a41a9fc0234df1fa6658ff792a9bfd3d152109c9829cc40fb0aab4",
+    "prediction_run1_sha256": "1c83679251e4ffce2060d3981b1ef6c67dd9131467402e8900dc93925705d3f9",
+    "prediction_run2_sha256": "1c83679251e4ffce2060d3981b1ef6c67dd9131467402e8900dc93925705d3f9"
+  },
+  "reproducibility_check": {
+    "run1_miou": 0.917862,
+    "run2_miou": 0.917862,
+    "hashes_match": true,
+    "status": "PASSED"
+  }
+}

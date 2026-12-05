@@ -1,0 +1,32 @@
+seed: 42
+scene:
+  height: 192
+  width: 192
+  gsd_m: 0.5
+  parcel_grid:
+  - 3
+  - 3
+  parcel_size_m: 32.0
+dataset:
+  train_tiles: 160
+  val_tiles: 40
+  tile_size: 64
+  num_classes: 4
+  class_names:
+  - Відкритий/порушений ґрунт
+  - Зелена зона (рослинність)
+  - Забудова/завали
+  - Дорога
+tiling:
+  tile_size: 64
+  overlap: 16
+  tta_rotations: 4
+training:
+  epochs: 20
+  batch_size: 16
+  lr: 0.003
+  base_channels: 16
+  dropout_p: 0.15
+indicators:
+  conf_low: 0.4
+  conf_high: 0.6

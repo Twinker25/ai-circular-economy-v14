@@ -1,0 +1,95 @@
+experiment_passport:
+  version: 8
+  status: final
+  date: "2026-12"
+  author: "Шашок Даниіл Анатолійович"
+  group: "КНм-26-1"
+  variant: 14
+  title: "Прототип інтелектуальної системи моніторингу зелених зон територій відбудови"
+
+  monitoring_object:
+    description: "Зелені зони (рослинність), відкритий/порушений ґрунт, забудова/завали та дороги на територіях відбудови"
+    prototype_scale: "Сцена 96x96 м (192x192 пкс, GSD = 0.5 м/пкс), 9 ділянок P1-P9 по 32x32 м (1024 м2)"
+    cloud_scale: "Регіональне покриття Sentinel-2 у Google Earth Engine (10 м/пкс)"
+
+  decision_and_user:
+    user: "Екологічний відділ громади / ГІС-інженер відбудови"
+    decision: "Визначення черговості рекультивації ділянок (Високий, Середній, Низький) або передача спірної ділянки експерту (HITL)"
+    frequency: "Щомісяця у вегетаційний сезон (травень-вересень)"
+    hitl_thresholds:
+      tta_std_crit: 0.08
+      area_interval_width_pct_max: 15.0
+    priority_rules_sequential:
+      high: "Частка ґрунту >= 45.0% АБО частка озеленення < 25.0%"
+      medium: "28.0% <= частка ґрунту < 45.0% АБО 25.0% <= частка озеленення < 40.0%"
+      low: "Частка ґрунту < 28.0% ТА частка озеленення >= 40.0%"
+
+  indicators:
+    primary:
+      - "Площа зеленої зони (м2) з інтервалом невизначеності [0.6; 0.4]"
+      - "Частка озеленення (%)"
+      - "Частка відкритого/порушеного ґрунту (%)"
+      - "Середня епістемічна невизначеність TTA"
+    target_area_error_pct: "<= 15%"
+
+  research_question_and_hypothesis:
+    question: "Чи забезпечує інтеграція CompactUNet (ONNX), тайлінгу з 2D-вікном Ханна, TTA, температурного масштабування та GEE надійну й відтворювану пріоритизацію рекультивації?"
+    hypothesis_confirmed: true
+    summary: "Scene mIoU = 0.9179, відносна похибка площі < 2.2%, ECE зменшено на 31% (0.0154 -> 0.0106), прискорення ONNX на CPU у 2.39 раза."
+
+  formal_setup:
+    task: "4-класова семантична сегментація"
+    classes:
+      - "0: Відкритий/порушений ґрунт"
+      - "1: Зелена зона (рослинність)"
+      - "2: Забудова/завали"
+      - "3: Дорога"
+    model: "CompactUNet (base_channels=16, dropout_p=0.15, CE з label_smoothing=0.05 + DiceLoss)"
+    tiling: "Плитки 64x64, перекриття 16 пкс (25%), безшовне зшивання 2D-вікном Ханна"
+    uncertainty_method: "TTA (4 повороти на 90 градусів)"
+    calibration_method: "Температурне масштабування (T* = 0.9361)"
+    aggregation: "Зональна статистика по 9 ділянках P1-P9 (32x32 м, площа 1024 м2)"
+    deployment: "Google Earth Engine (Sentinel-2 + NDVI) + ONNX Runtime (opset 17)"
+
+  integrated_models_ecosystem:
+    lr5: "U-Net (CE+Dice, mIoU=0.9989) + SAM & Self-Training (25% розмітки -> mIoU=0.9956)"
+    lr6: "Grid-CNN детектор контейнерів (сезонний зсув літо -> зима, 6ch temporal + 10 adapt -> mAP=0.8626, F1=0.9120)"
+    lr7: "Двофакторна класифікація покрівель (5x RoofCNN + nDSM, w*=0.70 -> Acc=0.9750, macro-F1=0.9750, ROC-AUC=0.9977)"
+    lr8: "CompactUNet (ONNX opset 17, TTA 4 повороти, Temperature Scaling, Grad-CAM, scene mIoU=0.9179)"
+
+  data:
+    prototype_bundle: "synthetic_data_bundle.npz (160 train / 40 val плиток 64x64 + тестова сцена 192x192)"
+    cloud_collection: "COPERNICUS/S2_SR_HARMONIZED (gee_pipeline.py, хмарність < 20%, NDVI > 0.35 / < 0.20)"
+
+  metrics_and_results:
+    best_val_miou: 0.8825
+    scene_miou: 0.9179
+    scene_pixel_acc: 0.9776
+    max_area_rel_error_pct: "< 2.2%"
+    optimal_temperature: 0.9361
+    ece_before: 0.0154
+    ece_after: 0.0106
+    ece_reduction_pct: 31
+    tta_uncertainty_range: [0.0058, 0.0201]
+    priority_distribution:
+      high: ["P2", "P3", "P5", "P7"]
+      medium: ["P1", "P4", "P9"]
+      low: ["P6", "P8"]
+    onnx_pytorch_cpu_ms: 8.444
+    onnx_runtime_cpu_ms: 3.529
+    onnx_speedup_cpu: "2.39x"
+    onnx_max_abs_logit_diff: 2.8014183044433594e-06
+    reproducibility_status: "PASSED"
+
+  risks_and_constraints:
+    technical: "Тіні від забудови, сезонний дрейф рослинності, розбіжність GSD між БПЛА (0.5 м) та Sentinel-2 (10 м)"
+    legal: "Дозволи військової адміністрації на польоти БПЛА у воєнний стан, обмеження критичної інфраструктури, ліцензія Copernicus, захист персональних даних"
+    ethical: "Уникнення упередженості щодо районів, прозорість невизначеності, принцип людина в контурі (HITL)"
+    resource: "Дворівневий підхід: безкоштовний скринінг у GEE + точкові вильоти БПЛА та легка ONNX-модель на CPU"
+
+  reproducibility:
+    seed: 42
+    environment: "Google Colab, NVIDIA Tesla T4 (CUDA), PyTorch 2.14.1+cu130"
+    notebook: "lab8.ipynb"
+    metrics_artifact: "results_lr8.json"
+    repository: "https://github.com/Twinker25/ai-circular-economy-v14.git"
